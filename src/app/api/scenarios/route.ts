@@ -77,7 +77,8 @@ export async function POST(request: Request) {
   }
 
   const input = validation.data;
-  const { monthlyCosts, elasticitySimulation } = calculateWorkload(input);
+  const { monthlyCosts, elasticitySimulation, mixedPlan } =
+    calculateWorkload(input);
   const recommendation = recommendArchitecture(
     input,
     monthlyCosts,
@@ -88,6 +89,7 @@ export async function POST(request: Request) {
     recommendation,
     monthlyCosts,
     elasticitySimulation,
+    mixedPlan,
   };
 
   try {

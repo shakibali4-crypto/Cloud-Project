@@ -96,9 +96,26 @@ export interface ElasticitySimulationResult {
   paas: ElasticitySimulation;
 }
 
+export interface MixedPlanCandidate {
+  reservedInstances: number;
+  peakOnDemandInstances: number;
+  reservedCompute: number;
+  onDemandCompute: number;
+  storage: number;
+  transfer: number;
+  total: number;
+}
+
+export interface MixedPlanResult extends MixedPlanCandidate {
+  savingsVsOnDemand: number;
+  savingsVsReserved: number;
+  candidates: MixedPlanCandidate[];
+}
+
 export interface WorkloadCalculationResult {
   monthlyCosts: MonthlyCosts;
   elasticitySimulation: ElasticitySimulationResult;
+  mixedPlan: MixedPlanResult;
 }
 
 function round2(value: number): number {
@@ -289,6 +306,8 @@ export function calculateWorkload(
     total: onPremCompute,
   };
 
+  const mixedPlan = calculateMixedPlan(input, iaasSimulation);
+
   return {
     monthlyCosts: {
       onDemandIaas,
@@ -301,5 +320,68 @@ export function calculateWorkload(
       iaas: iaasSimulation,
       paas: paasSimulation,
     },
+    mixedPlan,
+  };
+}
+
+/**
+ * Evaluates every count `r` of Reserved IaaS instances from 0..peakInstances,
+ * billing any hourly shortfall above `r` at the On-Demand IaaS rate, plus storage
+ * and transfer out. Returns the cheapest mix and savings vs pure models.
+ */
+export function calculateMixedPlan(
+  input: WorkloadInput,
+  iaasSimulation?: ElasticitySimulation
+): MixedPlanResult {
+  const vm = IAAS_VMS[input.vmSize];
+  const sim = iaasSimulation ?? simulateElasticity(input.trafficCurve, vm.capacityRps);
+  const storage = round2(input.storageGb * STORAGE_RATE_INR_PER_GB_MONTH);
+  const transfer = round2(input.dataOutGb * DATA_TRANSFER_OUT_RATE_INR_PER_GB);
+
+  const candidates: MixedPlanCandidate[] = [];
+
+  for (let r = 0; r <= sim.peakInstances; r++) {
+    const reservedCompute = round2(
+      r *
+        RESERVED_IAAS.billedHoursPerMonth *
+        vm.hourlyRateInr *
+        RESERVED_IAAS.hourlyRateMultiplier
+    );
+    const onDemandInstanceHoursPerDay = sim.instancesNeeded.reduce(
+      (sum, needed) => sum + Math.max(0, needed - r),
+      0
+    );
+    const onDemandCompute = round2(
+      onDemandInstanceHoursPerDay * DAYS_PER_MONTH * vm.hourlyRateInr
+    );
+    const peakOnDemandInstances = Math.max(0, sim.peakInstances - r);
+    const total = round2(reservedCompute + onDemandCompute + storage + transfer);
+
+    candidates.push({
+      reservedInstances: r,
+      peakOnDemandInstances,
+      reservedCompute,
+      onDemandCompute,
+      storage,
+      transfer,
+      total,
+    });
+  }
+
+  let best = candidates[0];
+  for (const candidate of candidates.slice(1)) {
+    if (candidate.total < best.total) {
+      best = candidate;
+    }
+  }
+
+  const pureOnDemandTotal = candidates[0].total;
+  const pureReservedTotal = candidates[candidates.length - 1].total;
+
+  return {
+    ...best,
+    savingsVsOnDemand: round2(pureOnDemandTotal - best.total),
+    savingsVsReserved: round2(pureReservedTotal - best.total),
+    candidates,
   };
 }

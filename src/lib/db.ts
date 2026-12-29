@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import type {
   ElasticitySimulationResult,
+  MixedPlanResult,
   MonthlyCosts,
   WorkloadInput,
 } from "@/lib/calculator";
@@ -15,6 +16,7 @@ export interface SavedScenarioResult {
   recommendation: RecommendationResult;
   monthlyCosts: MonthlyCosts;
   elasticitySimulation: ElasticitySimulationResult;
+  mixedPlan?: MixedPlanResult;
 }
 
 export interface SavedScenarioSummary {

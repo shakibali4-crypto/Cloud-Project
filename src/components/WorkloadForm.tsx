@@ -14,6 +14,7 @@ import {
 import { HOURS_PER_DAY, IAAS_VMS } from "@/config/cloudwise";
 import type {
   ElasticitySimulationResult,
+  MixedPlanResult,
   MonthlyCosts,
   VmSize,
   WorkloadInput,
@@ -25,6 +26,7 @@ export interface EstimateResponse {
   recommendation: RecommendationResult;
   monthlyCosts: MonthlyCosts;
   elasticitySimulation: ElasticitySimulationResult;
+  mixedPlan?: MixedPlanResult;
 }
 
 interface WorkloadFormProps {

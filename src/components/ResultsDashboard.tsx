@@ -11,8 +11,10 @@ import {
   Copy,
   Cpu,
   ExternalLink,
+  FileDown,
   Gauge,
   IndianRupee,
+  Layers,
   Loader2,
   Save,
   TrendingDown,
@@ -32,8 +34,19 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { DAYS_PER_MONTH, HOURS_PER_DAY } from "@/config/cloudwise";
-import type { CostOptionKey, WorkloadInput } from "@/lib/calculator";
+import {
+  DAYS_PER_MONTH,
+  HOURS_PER_DAY,
+  ON_PREM_AMORTIZATION_MONTHS,
+  ON_PREM_SERVER,
+  RESERVED_IAAS,
+} from "@/config/cloudwise";
+import {
+  calculateMixedPlan,
+  type CostOptionKey,
+  type WorkloadInput,
+} from "@/lib/calculator";
+import { BreakEvenChart } from "@/components/BreakEvenChart";
 import type { EstimateResponse } from "@/components/WorkloadForm";
 
 interface ResultsDashboardProps {
@@ -275,7 +288,29 @@ export function ResultsDashboard({
   }
 
   const { recommendation, monthlyCosts, elasticitySimulation } = result;
+  const mixedPlan =
+    result.mixedPlan ?? calculateMixedPlan(input, elasticitySimulation.iaas);
   const cheapestKey = recommendation.cheapestOption.key;
+
+  const breakEvenUpfront =
+    ON_PREM_SERVER.upfrontCostInr * monthlyCosts.onPremise.serversNeeded;
+  const breakEvenUpkeep =
+    ON_PREM_SERVER.monthlyPowerAndUpkeepInr *
+    monthlyCosts.onPremise.serversNeeded;
+  let printBreakEvenOnDemand: number | null = null;
+  let printBreakEvenPaas: number | null = null;
+  for (let m = 1; m <= ON_PREM_AMORTIZATION_MONTHS; m++) {
+    const onPremCum = breakEvenUpfront + breakEvenUpkeep * m;
+    if (
+      printBreakEvenOnDemand === null &&
+      onPremCum <= monthlyCosts.onDemandIaas.total * m
+    ) {
+      printBreakEvenOnDemand = m;
+    }
+    if (printBreakEvenPaas === null && onPremCum <= monthlyCosts.paas.total * m) {
+      printBreakEvenPaas = m;
+    }
+  }
 
   const costChartData: CostTooltipDatum[] = OPTION_ROWS.map((row) => {
     const cost = monthlyCosts[row.key];
@@ -328,8 +363,9 @@ export function ResultsDashboard({
   const yMax = Math.max(activeSim.peakInstances + 1, 2);
 
   return (
-    <div className="space-y-6">
-      {/* Recommendation Card */}
+    <>
+      <div className="screen-only-report space-y-6">
+        {/* Recommendation Card */}
       <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 shadow-xl shadow-black/20 sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-3">
@@ -400,6 +436,14 @@ export function ResultsDashboard({
                 {saving ? "Saving..." : "Save & Share Scenario"}
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="no-print inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-emerald-500/60 hover:text-emerald-300"
+            >
+              <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+              Export PDF Report
+            </button>
             <Link
               href="/how-we-decide"
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-sky-500/60 hover:text-sky-300"
@@ -880,6 +924,375 @@ export function ResultsDashboard({
           </p>
         </div>
       </section>
+
+      {/* Mixed Plan Optimizer */}
+      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 shadow-xl shadow-black/20 sm:p-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-semibold text-zinc-50">
+              <Layers className="h-4 w-4 text-violet-400" aria-hidden="true" />
+              Mixed Plan Optimizer (Reserved + On-Demand IaaS)
+            </h2>
+            <p className="mt-0.5 text-sm text-zinc-400">
+              Evaluates 0–{elasticitySimulation.iaas.peakInstances} reserved{" "}
+              <span className="capitalize">{input.vmSize}</span> VM(s) at{" "}
+              {RESERVED_IAAS.discountPercent}% off ({RESERVED_IAAS.billedHoursPerMonth}{" "}
+              hrs/mo), bursting above baseline at On-Demand rates.
+            </p>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
+            Optimal: {mixedPlan.reservedInstances} Reserved +{" "}
+            {mixedPlan.peakOnDemandInstances} Peak On-Demand
+          </span>
+        </div>
+
+        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-4">
+            <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+              Best Mixed Monthly Total
+            </span>
+            <p className="mt-2 text-3xl font-bold tabular-nums text-zinc-50">
+              {formatInr(mixedPlan.total)}
+              <span className="ml-1 text-sm font-normal text-zinc-400">
+                /mo
+              </span>
+            </p>
+            <p className="mt-1 text-xs tabular-nums text-zinc-500">
+              Reserved {formatInr(mixedPlan.reservedCompute)} + On-Demand{" "}
+              {formatInr(mixedPlan.onDemandCompute)} + Storage/Egress{" "}
+              {formatInr(mixedPlan.storage + mixedPlan.transfer)}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-4">
+            <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+              Savings vs Pure On-Demand
+            </span>
+            <p className="mt-2 text-3xl font-bold tabular-nums text-emerald-300">
+              {formatInr(mixedPlan.savingsVsOnDemand)}
+              <span className="ml-1 text-sm font-normal text-zinc-400">
+                /mo
+              </span>
+            </p>
+            <p className="mt-1 text-xs tabular-nums text-zinc-500">
+              vs {formatInr(monthlyCosts.onDemandIaas.total)}/mo (0 reserved)
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-4">
+            <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+              Savings vs Pure Reserved
+            </span>
+            <p className="mt-2 text-3xl font-bold tabular-nums text-sky-300">
+              {formatInr(mixedPlan.savingsVsReserved)}
+              <span className="ml-1 text-sm font-normal text-zinc-400">
+                /mo
+              </span>
+            </p>
+            <p className="mt-1 text-xs tabular-nums text-zinc-500">
+              vs {formatInr(monthlyCosts.reservedIaas.total)}/mo (
+              {elasticitySimulation.iaas.peakInstances} reserved)
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5 overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950">
+          <table className="w-full min-w-[580px] text-left text-xs">
+            <thead>
+              <tr className="border-b border-zinc-800 uppercase tracking-wider text-zinc-400">
+                <th className="px-4 py-2.5 font-medium">Reserved (r)</th>
+                <th className="px-3 py-2.5 text-right font-medium">
+                  Peak On-Demand
+                </th>
+                <th className="px-3 py-2.5 text-right font-medium">
+                  Reserved Compute
+                </th>
+                <th className="px-3 py-2.5 text-right font-medium">
+                  On-Demand Compute
+                </th>
+                <th className="px-4 py-2.5 text-right font-medium">
+                  Monthly Total
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-800/80">
+              {mixedPlan.candidates.map((c) => {
+                const isBest = c.reservedInstances === mixedPlan.reservedInstances;
+                return (
+                  <tr
+                    key={c.reservedInstances}
+                    className={
+                      isBest
+                        ? "bg-emerald-500/10 text-zinc-50"
+                        : "text-zinc-300 hover:bg-zinc-900/50"
+                    }
+                  >
+                    <td className="px-4 py-2.5 font-medium tabular-nums">
+                      {c.reservedInstances}
+                      {isBest && (
+                        <span className="ml-2 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-emerald-300">
+                          Best
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {c.peakOnDemandInstances}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {formatInr(c.reservedCompute)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">
+                      {formatInr(c.onDemandCompute)}
+                    </td>
+                    <td
+                      className={`px-4 py-2.5 text-right font-semibold tabular-nums ${
+                        isBest ? "text-emerald-300" : "text-zinc-100"
+                      }`}
+                    >
+                      {formatInr(c.total)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* 36-Month Break-Even Chart */}
+      <BreakEvenChart monthlyCosts={monthlyCosts} />
     </div>
+
+    {/* Dedicated Print-to-PDF Report */}
+    <article className="print-only space-y-5 bg-white text-zinc-900">
+      <div className="border-b-2 border-zinc-900 pb-3">
+        <div className="flex items-baseline justify-between">
+          <h1 className="text-2xl font-bold">CloudWise Scenario Report</h1>
+          <span className="text-xs text-zinc-500">
+            ABES Cloud Rate Card (INR)
+          </span>
+        </div>
+        <p className="mt-1 text-sm text-zinc-700">
+          Scenario: <strong>{input.name}</strong>
+          {savedAt
+            ? ` · Saved ${new Date(savedAt).toLocaleString("en-IN")}`
+            : ""}
+        </p>
+      </div>
+
+      <section>
+        <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-600">
+          1. Workload Inputs
+        </h2>
+        <table className="mt-2 w-full border-collapse text-xs">
+          <tbody>
+            <tr className="border border-zinc-300">
+              <td className="bg-zinc-100 px-3 py-1.5 font-semibold">Users</td>
+              <td className="px-3 py-1.5">{input.users}</td>
+              <td className="bg-zinc-100 px-3 py-1.5 font-semibold">
+                VM Size
+              </td>
+              <td className="px-3 py-1.5 capitalize">{input.vmSize}</td>
+            </tr>
+            <tr className="border border-zinc-300">
+              <td className="bg-zinc-100 px-3 py-1.5 font-semibold">
+                Storage (GB)
+              </td>
+              <td className="px-3 py-1.5">{input.storageGb}</td>
+              <td className="bg-zinc-100 px-3 py-1.5 font-semibold">
+                Data-out (GB)
+              </td>
+              <td className="px-3 py-1.5">{input.dataOutGb}</td>
+            </tr>
+            <tr className="border border-zinc-300">
+              <td className="bg-zinc-100 px-3 py-1.5 font-semibold">
+                OS-level Control
+              </td>
+              <td className="px-3 py-1.5">
+                {input.needsOsControl ? "Yes" : "No"}
+              </td>
+              <td className="bg-zinc-100 px-3 py-1.5 font-semibold">
+                Data On Campus
+              </td>
+              <td className="px-3 py-1.5">
+                {input.dataOnCampus ? "Yes" : "No"}
+              </td>
+            </tr>
+            <tr className="border border-zinc-300">
+              <td className="bg-zinc-100 px-3 py-1.5 font-semibold">
+                Traffic Summary
+              </td>
+              <td colSpan={3} className="px-3 py-1.5">
+                Peak {recommendation.metrics.maxTrafficRps} req/s · Avg{" "}
+                {recommendation.metrics.avgTrafficRps} req/s · Peak/Avg{" "}
+                {recommendation.metrics.peakToAvgRatio}x
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-600">
+          2. Recommendation
+        </h2>
+        <div className="mt-2 rounded border border-zinc-300 bg-zinc-50 p-3 text-xs">
+          <p className="text-sm font-bold">
+            Service Model: {recommendation.serviceModel} &nbsp;|&nbsp;
+            Deployment Model: {recommendation.deploymentModel} &nbsp;|&nbsp;
+            Cheapest: {recommendation.cheapestOption.label} (
+            {formatInr(recommendation.cheapestOption.monthlyTotalInr)}/mo)
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {recommendation.reasons.map((reason, idx) => (
+              <li key={idx}>{reason}</li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section>
+        <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-600">
+          3. Monthly Cost Comparison (30-day INR)
+        </h2>
+        <table className="mt-2 w-full border-collapse text-xs">
+          <thead>
+            <tr className="border border-zinc-300 bg-zinc-100">
+              <th className="px-3 py-1.5 text-left">Option</th>
+              <th className="px-3 py-1.5 text-right">Compute</th>
+              <th className="px-3 py-1.5 text-right">Storage</th>
+              <th className="px-3 py-1.5 text-right">Transfer</th>
+              <th className="px-3 py-1.5 text-right">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {OPTION_ROWS.map((row) => {
+              const cost = monthlyCosts[row.key];
+              const isMin = row.key === cheapestKey;
+              return (
+                <tr
+                  key={row.key}
+                  className={`border border-zinc-300 ${isMin ? "font-bold bg-zinc-50" : ""}`}
+                >
+                  <td className="px-3 py-1.5">
+                    {row.label}
+                    {isMin ? " (Cheapest)" : ""}
+                  </td>
+                  <td className="px-3 py-1.5 text-right">
+                    {formatInr(cost.compute)}
+                  </td>
+                  <td className="px-3 py-1.5 text-right">
+                    {formatInr(cost.storage)}
+                  </td>
+                  <td className="px-3 py-1.5 text-right">
+                    {formatInr(cost.transfer)}
+                  </td>
+                  <td className="px-3 py-1.5 text-right">
+                    {formatInr(cost.total)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-600">
+          4. Mixed Plan Optimizer ({input.vmSize} VM)
+        </h2>
+        <p className="mt-1.5 text-xs">
+          Optimal Mix:{" "}
+          <strong>
+            {mixedPlan.reservedInstances} Reserved +{" "}
+            {mixedPlan.peakOnDemandInstances} Peak On-Demand
+          </strong>{" "}
+          — Total: <strong>{formatInr(mixedPlan.total)}/mo</strong> (Reserved:{" "}
+          {formatInr(mixedPlan.reservedCompute)}, On-Demand:{" "}
+          {formatInr(mixedPlan.onDemandCompute)}, Storage/Egress:{" "}
+          {formatInr(mixedPlan.storage + mixedPlan.transfer)}) · Saves{" "}
+          {formatInr(mixedPlan.savingsVsOnDemand)}/mo vs pure On-Demand and{" "}
+          {formatInr(mixedPlan.savingsVsReserved)}/mo vs pure Reserved.
+        </p>
+      </section>
+
+      <section>
+        <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-600">
+          5. {ON_PREM_AMORTIZATION_MONTHS}-Month Break-Even Summary
+        </h2>
+        <p className="mt-1.5 text-xs">
+          On-Premise ({monthlyCosts.onPremise.serversNeeded} server(s)):{" "}
+          {printBreakEvenOnDemand
+            ? `Breaks even vs On-Demand IaaS at Month ${printBreakEvenOnDemand}`
+            : `Never breaks even vs On-Demand IaaS within ${ON_PREM_AMORTIZATION_MONTHS} months`}
+          {" · "}
+          {printBreakEvenPaas
+            ? `Breaks even vs PaaS at Month ${printBreakEvenPaas}`
+            : `Never breaks even vs PaaS within ${ON_PREM_AMORTIZATION_MONTHS} months`}
+          .
+        </p>
+      </section>
+
+      <section>
+        <h2 className="text-sm font-bold uppercase tracking-wider text-zinc-600">
+          6. Elasticity Metrics (1-Hour Scale-Up Delay)
+        </h2>
+        <table className="mt-2 w-full border-collapse text-xs">
+          <thead>
+            <tr className="border border-zinc-300 bg-zinc-100">
+              <th className="px-3 py-1.5 text-left">Model</th>
+              <th className="px-3 py-1.5 text-right">Peak Instances</th>
+              <th className="px-3 py-1.5 text-right">Waste %</th>
+              <th className="px-3 py-1.5 text-right">Saved vs Peak (/mo)</th>
+              <th className="px-3 py-1.5 text-right">SLA Breach Hours</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="border border-zinc-300">
+              <td className="px-3 py-1.5">IaaS ({input.vmSize})</td>
+              <td className="px-3 py-1.5 text-right">
+                {elasticitySimulation.iaas.peakInstances}
+              </td>
+              <td className="px-3 py-1.5 text-right">
+                {elasticitySimulation.iaas.overProvisioningWastePct}%
+              </td>
+              <td className="px-3 py-1.5 text-right">
+                {formatInr(monthlyCosts.onDemandIaas.moneySavedVsPeak)}
+              </td>
+              <td className="px-3 py-1.5 text-right">
+                {elasticitySimulation.iaas.slaBreachHours.length} / 24 hrs
+              </td>
+            </tr>
+            <tr className="border border-zinc-300">
+              <td className="px-3 py-1.5">PaaS</td>
+              <td className="px-3 py-1.5 text-right">
+                {elasticitySimulation.paas.peakInstances}
+              </td>
+              <td className="px-3 py-1.5 text-right">
+                {elasticitySimulation.paas.overProvisioningWastePct}%
+              </td>
+              <td className="px-3 py-1.5 text-right">
+                {formatInr(
+                  Math.round(
+                    (elasticitySimulation.paas.peakInstances *
+                      HOURS_PER_DAY *
+                      DAYS_PER_MONTH *
+                      monthlyCosts.paas.hourlyRateInr -
+                      elasticitySimulation.paas.totalInstanceHoursPerDay *
+                        DAYS_PER_MONTH *
+                        monthlyCosts.paas.hourlyRateInr) *
+                      100
+                  ) / 100
+                )}
+              </td>
+              <td className="px-3 py-1.5 text-right">
+                {elasticitySimulation.paas.slaBreachHours.length} / 24 hrs
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </article>
+  </>
   );
 }
