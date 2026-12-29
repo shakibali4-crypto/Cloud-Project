@@ -161,10 +161,10 @@ Deletes a saved scenario by ID (`{ deleted: true, id }`). Returns HTTP `404` if 
 
 ## 7. Important Links
 
-- **Live Demo:** https://cloud-project-lemon.vercel.app
+- **Live Demo URL:** https://cloud-project-lemon.vercel.app/
 - **Health Endpoint:** https://cloud-project-lemon.vercel.app/health
-- **GitHub Repository:** https://github.com/shakibali4-crypto/Cloud-Project
-- **Demo Video:** [Add unlisted YouTube or Drive link here]
+- **GitHub Repository:** https://github.com/shakibali4-crypto/Cloud-Project.git
+- **Demo Video:** https://drive.google.com/file/d/1yvgsUl9irPNwxAJkH5QKpnDrEpUbwT-5/view?usp=sharing
 
 ## 8. Declaration
 
