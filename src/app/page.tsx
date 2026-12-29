@@ -1,8 +1,42 @@
+import { Suspense } from "react";
 import { Navbar } from "@/components/Navbar";
 import { CloudWiseApp } from "@/components/CloudWiseApp";
 import { HOURS_PER_MONTH, TARGET_UTILISATION } from "@/config/cloudwise";
+import { getScenarioById } from "@/lib/db";
 
-export default function Home() {
+interface HomePageProps {
+  searchParams: Promise<{ clone?: string | string[] }>;
+}
+
+async function EstimatorWithOptionalClone({ searchParams }: HomePageProps) {
+  const resolved = await searchParams;
+  const rawClone = Array.isArray(resolved.clone)
+    ? resolved.clone[0]
+    : resolved.clone;
+  const cloneId = rawClone?.trim() || null;
+
+  if (cloneId) {
+    let scenario = null;
+    try {
+      scenario = await getScenarioById(cloneId);
+    } catch {
+      // Gracefully fall back to the default preset if DB is unavailable.
+    }
+    if (scenario) {
+      return (
+        <CloudWiseApp
+          initialInput={scenario.workload}
+          initialPresetId={null}
+          clonedFromId={scenario.id}
+        />
+      );
+    }
+  }
+
+  return <CloudWiseApp />;
+}
+
+export default function Home({ searchParams }: HomePageProps) {
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <Navbar activePath="/" />
@@ -23,7 +57,9 @@ export default function Home() {
           </p>
         </header>
 
-        <CloudWiseApp />
+        <Suspense fallback={<CloudWiseApp />}>
+          <EstimatorWithOptionalClone searchParams={searchParams} />
+        </Suspense>
       </main>
     </div>
   );

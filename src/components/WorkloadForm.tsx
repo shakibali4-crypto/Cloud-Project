@@ -30,6 +30,7 @@ export interface EstimateResponse {
 interface WorkloadFormProps {
   onResult: (result: EstimateResponse, input: WorkloadInput) => void;
   initialInput?: WorkloadInput;
+  initialPresetId?: string | null;
   isBusyExternal?: boolean;
 }
 
@@ -42,6 +43,7 @@ function formatHour(hour: number): string {
 export function WorkloadForm({
   onResult,
   initialInput = DEFAULT_PRESET.input,
+  initialPresetId = DEFAULT_PRESET.id,
   isBusyExternal = false,
 }: WorkloadFormProps) {
   const [name, setName] = useState(initialInput.name);
@@ -57,7 +59,7 @@ export function WorkloadForm({
     () => [...initialInput.trafficCurve]
   );
   const [activePresetId, setActivePresetId] = useState<string | null>(
-    DEFAULT_PRESET.id
+    initialPresetId
   );
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
